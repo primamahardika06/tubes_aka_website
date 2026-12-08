@@ -1,1 +1,6 @@
 bst-produk/public/data/amazon_products.csv
+.agent/ 
+.agents/ 
+.claude/
+.gemini/
+.impeccable/
