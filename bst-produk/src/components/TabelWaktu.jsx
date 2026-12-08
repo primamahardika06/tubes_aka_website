@@ -45,7 +45,7 @@ export default function TabelWaktu({ rows, selectedN, onSelectN, searchFilter })
                     onClick={() => onSelectN && onSelectN(row.n)}
                     title={`Pilih hasil pengujian n = ${row.n}`}
                   >
-                    <td className="td-input">n = {row.n}</td>
+                    <td className="td-input">n = {row.n.toLocaleString('id-ID')}</td>
                     <td className="td-iter">
                       {row.iterativeMs != null ? `${row.iterativeMs.toFixed(3)} ms` : '—'}
                     </td>

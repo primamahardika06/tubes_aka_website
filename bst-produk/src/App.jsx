@@ -19,8 +19,8 @@ import {
 import TabelProduk from './components/TabelProduk.jsx';
 import TabelWaktu from './components/TabelWaktu.jsx';
 import {
-  DEFAULT_INPUT_SIZES,
-  runBenchmarkSuite,
+  buildInputSizesForDataset,
+  runBenchmarkSuiteAsync,
   runSingleBenchmark,
 } from './lib/benchmark.js';
 import {
@@ -36,16 +36,18 @@ const TRAVERSAL_OPTIONS = [
   { id: 'postorder', label: 'Postorder Traversal', desc: 'Left → Right → Root' },
 ];
 
+const DEFAULT_SAMPLE_ROWS = 50000;
+
 export default function App() {
   // Navigasi sidebar: 'dashboard' | 'products' | 'analysis' | 'dataset'
   const [activeTab, setActiveTab] = useState('dashboard');
 
   // State Dataset
-  const [products, setProducts] = useState(() => generateSampleDataset(DEFAULT_MAX_LOAD_ROWS));
+  const [products, setProducts] = useState(() => generateSampleDataset(DEFAULT_SAMPLE_ROWS));
   const [datasetInfo, setDatasetInfo] = useState({
     sourceName: 'Dataset Sampel Amazon 2023 (Bawaan)',
     isExternalCsv: false,
-    count: DEFAULT_MAX_LOAD_ROWS,
+    count: DEFAULT_SAMPLE_ROWS,
     truncated: false,
     loading: true,
     progressCount: 0,
@@ -56,7 +58,7 @@ export default function App() {
   // State Konfigurasi Uji
   const [method, setMethod] = useState('keduanya');
   const [traversalOrder, setTraversalOrder] = useState('preorder');
-  const [inputCount, setInputCount] = useState(50000);
+  const [inputCount, setInputCount] = useState(DEFAULT_SAMPLE_ROWS);
   const [minPrice, setMinPrice] = useState(15);
   const [maxPrice, setMaxPrice] = useState(120);
   const [searchNQuery, setSearchNQuery] = useState('');
@@ -65,11 +67,13 @@ export default function App() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
   const fileInputRef = useRef(null);
+  const benchmarkRunIdRef = useRef(0);
 
   // Hasil Benchmark
   const [isRunning, setIsRunning] = useState(false);
+  const [benchmarkProgressN, setBenchmarkProgressN] = useState(null);
   const [suiteRows, setSuiteRows] = useState([]);
-  const [selectedN, setSelectedN] = useState(50000);
+  const [selectedN, setSelectedN] = useState(DEFAULT_SAMPLE_ROWS);
   const [activeDetail, setActiveDetail] = useState(null);
 
   // Validasi input rentang harga dan n
@@ -93,28 +97,37 @@ export default function App() {
   }, [minPrice, maxPrice, inputCount, products.length]);
 
   const executeSuite = useCallback(
-    (sourceProducts, targetN, minP, maxP, order, execMethod) => {
+    async (sourceProducts, targetN, minP, maxP, order, execMethod) => {
       if (!sourceProducts || sourceProducts.length === 0) return;
+      const runId = ++benchmarkRunIdRef.current;
       setIsRunning(true);
+      setBenchmarkProgressN(null);
 
-      // Beri jeda microtask agar status tombol loading sempat ter-render
-      requestAnimationFrame(() => {
-        const clampedN = Math.min(Math.max(1, Number(targetN) || 1000), sourceProducts.length);
-        const result = runBenchmarkSuite({
-          products: sourceProducts,
-          sizes: DEFAULT_INPUT_SIZES,
-          activeN: clampedN,
-          minPrice: Number(minP),
-          maxPrice: Number(maxP),
-          traversalOrder: order,
-          method: execMethod,
-        });
-
-        setSuiteRows(result.rows);
-        setSelectedN(result.activeDetail ? result.activeDetail.n : clampedN);
-        setActiveDetail(result.activeDetail);
-        setIsRunning(false);
+      const clampedN = Math.min(Math.max(1, Number(targetN) || 1000), sourceProducts.length);
+      const sizes = buildInputSizesForDataset(sourceProducts.length);
+      const result = await runBenchmarkSuiteAsync({
+        products: sourceProducts,
+        sizes,
+        activeN: clampedN,
+        minPrice: Number(minP),
+        maxPrice: Number(maxP),
+        traversalOrder: order,
+        method: execMethod,
+        onProgress: (nSize) => {
+          if (benchmarkRunIdRef.current === runId) {
+            setBenchmarkProgressN(nSize);
+          }
+        },
+        shouldAbort: () => benchmarkRunIdRef.current !== runId,
       });
+
+      if (!result || benchmarkRunIdRef.current !== runId) return;
+
+      setSuiteRows(result.rows);
+      setSelectedN(result.activeDetail ? result.activeDetail.n : clampedN);
+      setActiveDetail(result.activeDetail);
+      setBenchmarkProgressN(null);
+      setIsRunning(false);
     },
     []
   );
@@ -133,7 +146,7 @@ export default function App() {
 
       if (loaded && loaded.products.length > 0) {
         setProducts(loaded.products);
-        const nextN = Math.min(50000, loaded.products.length);
+        const nextN = loaded.products.length;
         setInputCount(nextN);
         setDatasetInfo({
           sourceName: loaded.sourceName,
@@ -146,7 +159,7 @@ export default function App() {
         });
         executeSuite(loaded.products, nextN, 15, 120, 'preorder', 'keduanya');
       } else {
-        const fallback = generateSampleDataset(DEFAULT_MAX_LOAD_ROWS);
+        const fallback = generateSampleDataset(DEFAULT_SAMPLE_ROWS);
         setProducts(fallback);
         setDatasetInfo({
           sourceName: 'Dataset Sampel Amazon 2023 (Bawaan)',
@@ -157,7 +170,7 @@ export default function App() {
           progressCount: fallback.length,
           error: null,
         });
-        executeSuite(fallback, 50000, 15, 120, 'preorder', 'keduanya');
+        executeSuite(fallback, DEFAULT_SAMPLE_ROWS, 15, 120, 'preorder', 'keduanya');
       }
     })();
 
@@ -221,7 +234,7 @@ export default function App() {
   }
 
   function handleReset() {
-    const defaultN = Math.min(50000, products.length);
+    const defaultN = products.length;
     setMethod('keduanya');
     setTraversalOrder('preorder');
     setInputCount(defaultN);
@@ -230,6 +243,41 @@ export default function App() {
     setSearchNQuery('');
     setActiveTab('dashboard');
     executeSuite(products, defaultN, 15, 120, 'preorder', 'keduanya');
+  }
+
+  async function handleReloadPublicDataset() {
+    setDatasetInfo((prev) => ({
+      ...prev,
+      loading: true,
+      progressCount: 0,
+      error: null,
+    }));
+
+    const loaded = await tryLoadPublicDataset(maxLoadRows, (count) => {
+      setDatasetInfo((prev) => ({ ...prev, progressCount: count }));
+    });
+
+    if (loaded && loaded.products.length > 0) {
+      setProducts(loaded.products);
+      const nextN = loaded.products.length;
+      setInputCount(nextN);
+      setDatasetInfo({
+        sourceName: loaded.sourceName,
+        isExternalCsv: true,
+        count: loaded.products.length,
+        truncated: loaded.truncated,
+        loading: false,
+        progressCount: loaded.products.length,
+        error: null,
+      });
+      executeSuite(loaded.products, nextN, minPrice, maxPrice, traversalOrder, method);
+    } else {
+      setDatasetInfo((prev) => ({
+        ...prev,
+        loading: false,
+        error: 'File public/data/amazon_products.csv tidak ditemukan.',
+      }));
+    }
   }
 
   async function handleCsvUpload(e) {
@@ -252,7 +300,7 @@ export default function App() {
       });
 
       setProducts(parsed.products);
-      const nextN = Math.min(Number(inputCount) || 50000, parsed.products.length);
+      const nextN = parsed.products.length;
       setInputCount(nextN);
       setDatasetInfo({
         sourceName: file.name,
@@ -480,6 +528,11 @@ export default function App() {
                 Memuat {datasetInfo.progressCount.toLocaleString('id-ID')} baris...
               </span>
             )}
+            {isRunning && benchmarkProgressN != null && (
+              <span className="pill-badge mono-num">
+                Menguji BST n = {benchmarkProgressN.toLocaleString('id-ID')}...
+              </span>
+            )}
             {datasetInfo.error && (
               <span style={{ color: 'var(--error)', fontWeight: 600 }}>{datasetInfo.error}</span>
             )}
@@ -521,7 +574,9 @@ export default function App() {
                   <h2 id="last-time-heading" className="card-title">
                     Waktu Terakhir
                   </h2>
-                  <span className="pill-badge mono-num">n = {displayedN}</span>
+                  <span className="pill-badge mono-num">
+                    n = {Number(displayedN).toLocaleString('id-ID')}
+                  </span>
                 </div>
 
                 <div className="metric-stack">
@@ -802,12 +857,13 @@ export default function App() {
                     value={maxLoadRows}
                     onChange={(e) => setMaxLoadRows(Number(e.target.value))}
                     className="pill-number-input"
-                    style={{ width: 130 }}
+                    style={{ width: 175 }}
                   >
-                    <option value={10000}>10.000 baris</option>
-                    <option value={25000}>25.000 baris</option>
-                    <option value={50000}>50.000 baris</option>
+                    <option value={0}>Semua Baris (1,4 Juta+)</option>
+                    <option value={500000}>500.000 baris</option>
                     <option value={100000}>100.000 baris</option>
+                    <option value={50000}>50.000 baris</option>
+                    <option value={10000}>10.000 baris</option>
                   </select>
 
                   <button
@@ -817,6 +873,16 @@ export default function App() {
                   >
                     <IconUpload size={14} />
                     <span>Pilih File CSV</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn-chip"
+                    onClick={handleReloadPublicDataset}
+                    title="Muat ulang file dari public/data/amazon_products.csv"
+                  >
+                    <IconRefresh size={14} />
+                    <span>Muat dari public/data/</span>
                   </button>
                 </div>
               </div>

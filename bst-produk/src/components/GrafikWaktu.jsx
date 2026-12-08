@@ -263,7 +263,11 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
                   fontSize="10.5"
                   fontFamily="var(--font-mono)"
                 >
-                  {`n=${row.n}`}
+                  {row.n >= 1000000
+                    ? `${(row.n / 1000000).toFixed(2)}M`
+                    : row.n >= 100000
+                      ? `${Math.round(row.n / 1000)}K`
+                      : `n=${row.n}`}
                 </text>
               </g>
             );

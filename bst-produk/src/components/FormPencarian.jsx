@@ -81,7 +81,7 @@ export default function FormPencarian({
                 value={inputCount}
                 onChange={(e) => onInputCountChange(e.target.value)}
                 className="pill-number-input"
-                style={{ maxWidth: 96 }}
+                style={{ maxWidth: 112 }}
               />
             </div>
             <input
@@ -89,7 +89,7 @@ export default function FormPencarian({
               aria-label="Slider jumlah produk n"
               min={100}
               max={sliderMax}
-              step={100}
+              step={sliderMax > 100000 ? 1000 : 100}
               value={clampedCount}
               onChange={(e) => onInputCountChange(Number(e.target.value))}
               className="range-slider"
@@ -151,6 +151,15 @@ export default function FormPencarian({
               onClick={() => onInputCountChange(50000)}
             >
               n=50000
+            </button>
+          )}
+          {maxDatasetSize > 50000 && (
+            <button
+              type="button"
+              className={`preset-chip ${Number(inputCount) === maxDatasetSize ? 'is-active' : ''}`}
+              onClick={() => onInputCountChange(maxDatasetSize)}
+            >
+              Semua ({maxDatasetSize.toLocaleString('id-ID')})
             </button>
           )}
         </div>

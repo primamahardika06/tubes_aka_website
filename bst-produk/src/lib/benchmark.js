@@ -42,7 +42,21 @@ function getIterationsForSize(n) {
   if (n <= 5000) return 12;
   if (n <= 10000) return 8;
   if (n <= 25000) return 4;
-  return 2;
+  if (n <= 100000) return 2;
+  return 1;
+}
+
+/**
+ * Menentukan daftar titik ukuran input n untuk grafik & tabel berdasarkan total dataset yang dimuat.
+ */
+export function buildInputSizesForDataset(maxAvailable) {
+  if (maxAvailable <= 50000) {
+    return DEFAULT_INPUT_SIZES;
+  }
+  const base = [1000, 10000, 50000, 250000, 500000, 1000000];
+  const filtered = base.filter((s) => s < maxAvailable);
+  filtered.push(maxAvailable);
+  return filtered.slice(-6);
 }
 
 /**
@@ -55,6 +69,7 @@ export function runSingleBenchmark({
   maxPrice,
   traversalOrder = 'preorder',
   method = 'keduanya',
+  collectMatches = true,
 }) {
   const safeN = Math.max(1, Math.min(n, products.length));
   const buildStart = performance.now();
@@ -67,12 +82,16 @@ export function runSingleBenchmark({
   let recursiveMs = null;
   let matches = [];
   let visited = 0;
+  let matchCount = 0;
   let error = null;
 
   if (method === 'iteratif' || method === 'keduanya') {
-    const iterRes = searchRangeIterative(root, minPrice, maxPrice, traversalOrder, true);
-    matches = iterRes.matches;
-    visited = iterRes.visited;
+    if (collectMatches) {
+      const iterRes = searchRangeIterative(root, minPrice, maxPrice, traversalOrder, true);
+      matches = iterRes.matches;
+      visited = iterRes.visited;
+      matchCount = matches.length;
+    }
     iterativeMs = measureAverageMs(() => {
       searchRangeIterative(root, minPrice, maxPrice, traversalOrder, false);
     }, iterations);
@@ -80,10 +99,11 @@ export function runSingleBenchmark({
 
   if (method === 'rekursif' || method === 'keduanya') {
     try {
-      const recRes = searchRangeRecursive(root, minPrice, maxPrice, traversalOrder, matches.length === 0);
-      if (matches.length === 0) {
+      if (collectMatches && matches.length === 0) {
+        const recRes = searchRangeRecursive(root, minPrice, maxPrice, traversalOrder, true);
         matches = recRes.matches;
         visited = recRes.visited;
+        matchCount = matches.length;
       }
       recursiveMs = measureAverageMs(() => {
         searchRangeRecursive(root, minPrice, maxPrice, traversalOrder, false);
@@ -108,7 +128,7 @@ export function runSingleBenchmark({
     recursiveMs,
     ratio,
     matches,
-    matchCount: matches.length,
+    matchCount,
     visited,
     treeStats,
     minPrice,
@@ -145,9 +165,13 @@ export function runBenchmarkSuite({
   }
 
   const sortedSizes = Array.from(normalizedSizes).sort((a, b) => a - b);
+  const targetDetailN = sortedSizes.includes(activeN)
+    ? activeN
+    : sortedSizes[sortedSizes.length - 1];
   let activeDetail = null;
 
   const rows = sortedSizes.map((size) => {
+    const isTarget = size === targetDetailN;
     const result = runSingleBenchmark({
       products,
       n: size,
@@ -155,9 +179,10 @@ export function runBenchmarkSuite({
       maxPrice,
       traversalOrder,
       method,
+      collectMatches: isTarget,
     });
 
-    if (size === activeN || (activeDetail === null && size === sortedSizes[sortedSizes.length - 1])) {
+    if (isTarget) {
       activeDetail = result;
     }
 
@@ -172,6 +197,79 @@ export function runBenchmarkSuite({
       error: result.error,
     };
   });
+
+  return {
+    rows,
+    activeDetail,
+  };
+}
+
+/**
+ * Menjalankan benchmark suite secara bertahap (async yield) agar UI tetap responsif
+ * saat menguji dataset berukuran jutaan produk.
+ */
+export async function runBenchmarkSuiteAsync({
+  products,
+  sizes = DEFAULT_INPUT_SIZES,
+  activeN,
+  minPrice,
+  maxPrice,
+  traversalOrder = 'preorder',
+  method = 'keduanya',
+  onProgress,
+  shouldAbort,
+}) {
+  const maxAvailable = products.length;
+  const normalizedSizes = new Set(
+    sizes
+      .filter((size) => size >= 1 && size <= maxAvailable)
+      .concat(activeN >= 1 && activeN <= maxAvailable ? [activeN] : [])
+  );
+
+  if (normalizedSizes.size === 0 && maxAvailable > 0) {
+    normalizedSizes.add(maxAvailable);
+  }
+
+  const sortedSizes = Array.from(normalizedSizes).sort((a, b) => a - b);
+  const targetDetailN = sortedSizes.includes(activeN)
+    ? activeN
+    : sortedSizes[sortedSizes.length - 1];
+  let activeDetail = null;
+  const rows = [];
+
+  for (const size of sortedSizes) {
+    if (shouldAbort && shouldAbort()) return null;
+    if (onProgress) {
+      onProgress(size);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    const isTarget = size === targetDetailN;
+    const result = runSingleBenchmark({
+      products,
+      n: size,
+      minPrice,
+      maxPrice,
+      traversalOrder,
+      method,
+      collectMatches: isTarget,
+    });
+
+    if (isTarget) {
+      activeDetail = result;
+    }
+
+    rows.push({
+      n: result.n,
+      iterativeMs: result.iterativeMs,
+      recursiveMs: result.recursiveMs,
+      ratio: result.ratio,
+      matchCount: result.matchCount,
+      buildMs: result.buildMs,
+      maxDepth: result.treeStats.maxDepth,
+      error: result.error,
+    });
+  }
 
   return {
     rows,

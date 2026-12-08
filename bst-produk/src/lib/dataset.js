@@ -4,7 +4,7 @@
  * maupun pembacaan otomatis dari /data/amazon_products.csv di folder public/.
  */
 
-export const DEFAULT_MAX_LOAD_ROWS = 50000;
+export const DEFAULT_MAX_LOAD_ROWS = 0;
 
 const SAMPLE_CATEGORIES = [
   'Electronics & Accessories',
@@ -94,9 +94,13 @@ export function generateSampleDataset(count = 50000) {
 }
 
 /**
- * Mem-parse satu baris CSV dengan penanganan tanda kutip ganda (RFC 4180).
+ * Mem-parse satu baris CSV dengan fast-path untuk baris tanpa tanda kutip,
+ * dan penanganan tanda kutip ganda (RFC 4180) bila diperlukan.
  */
 function parseCsvLine(line) {
+  if (line.indexOf('"') === -1) {
+    return line.split(',');
+  }
   const fields = [];
   let current = '';
   let inQuotes = false;
@@ -161,16 +165,28 @@ function resolveColumnMap(headers) {
 
 /**
  * Mem-parse ReadableStream CSV secara bertahap (streaming) sampai maksimal `maxRows` produk valid.
- * Aman untuk file dataset Kaggle berukuran ratusan MB di browser.
+ * Jika `maxRows` bernilai 0 atau Infinity, seluruh baris CSV (1,4 juta+) akan dimuat.
  */
 export async function parseCsvStream(readableStream, { maxRows = DEFAULT_MAX_LOAD_ROWS, onProgress } = {}) {
   const reader = readableStream.getReader();
   const decoder = new TextDecoder('utf-8');
+  const unlimited = !maxRows || !Number.isFinite(maxRows);
 
   let buffer = '';
   let colMap = null;
   const products = [];
+  const categoryCache = new Map();
   let totalLinesRead = 0;
+  let lastProgressAt = 0;
+
+  function resolveCategory(raw) {
+    if (!raw) return 'Amazon Product';
+    let cached = categoryCache.get(raw);
+    if (cached !== undefined) return cached;
+    cached = raw.match(/^\d+$/) ? `Category #${raw}` : raw;
+    categoryCache.set(raw, cached);
+    return cached;
+  }
 
   try {
     while (true) {
@@ -180,61 +196,52 @@ export async function parseCsvStream(readableStream, { maxRows = DEFAULT_MAX_LOA
       }
 
       let lineStart = 0;
-      for (let i = 0; i < buffer.length; i++) {
-        if (buffer[i] === '\n') {
-          let line = buffer.slice(lineStart, i);
-          if (line.endsWith('\r')) line = line.slice(0, -1);
-          lineStart = i + 1;
+      let nlIdx;
+      while ((nlIdx = buffer.indexOf('\n', lineStart)) !== -1) {
+        let line = buffer.slice(lineStart, nlIdx);
+        if (line.endsWith('\r')) line = line.slice(0, -1);
+        lineStart = nlIdx + 1;
 
-          if (line.length === 0) continue;
+        if (line.length === 0) continue;
 
-          if (!colMap) {
-            const headers = parseCsvLine(line);
-            colMap = resolveColumnMap(headers);
-            if (colMap.title === -1 || colMap.price === -1) {
-              throw new Error(
-                'Format CSV tidak sesuai: kolom wajib "title" dan "price" tidak ditemukan.'
-              );
-            }
-            continue;
+        if (!colMap) {
+          const headers = parseCsvLine(line);
+          colMap = resolveColumnMap(headers);
+          if (colMap.title === -1 || colMap.price === -1) {
+            throw new Error(
+              'Format CSV tidak sesuai: kolom wajib "title" dan "price" tidak ditemukan.'
+            );
           }
+          continue;
+        }
 
-          totalLinesRead++;
-          const cols = parseCsvLine(line);
-          const price = parsePrice(cols[colMap.price]);
-          const title = (cols[colMap.title] || '').trim();
+        totalLinesRead++;
+        const cols = parseCsvLine(line);
+        const price = parsePrice(cols[colMap.price]);
+        const title = (cols[colMap.title] || '').trim();
 
-          if (!title || !Number.isFinite(price)) continue;
+        if (!title || !Number.isFinite(price)) continue;
 
-          const parsedStars = colMap.stars !== -1 ? parseFloat(cols[colMap.stars]) : NaN;
-          const parsedReviews =
-            colMap.reviews !== -1 ? parseInt(String(cols[colMap.reviews]).replace(/[^0-9]/g, ''), 10) : NaN;
-          const parsedListPrice = colMap.listPrice !== -1 ? parsePrice(cols[colMap.listPrice]) : NaN;
-          const rawCategory = colMap.category !== -1 ? (cols[colMap.category] || '').trim() : '';
+        const parsedStars = colMap.stars !== -1 ? parseFloat(cols[colMap.stars]) : NaN;
+        const rawCategory = colMap.category !== -1 ? (cols[colMap.category] || '').trim() : '';
 
-          products.push({
-            asin: colMap.asin !== -1 ? (cols[colMap.asin] || '').trim() : `ROW-${products.length + 1}`,
-            title,
-            price,
-            listPrice: Number.isFinite(parsedListPrice) ? parsedListPrice : price,
-            stars: Number.isFinite(parsedStars) ? parsedStars : 0,
-            reviews: Number.isFinite(parsedReviews) ? parsedReviews : 0,
-            category: rawCategory ? (rawCategory.match(/^\d+$/) ? `Category #${rawCategory}` : rawCategory) : 'Amazon Product',
-            isBestSeller:
-              colMap.isBestSeller !== -1
-                ? String(cols[colMap.isBestSeller]).toLowerCase() === 'true'
-                : false,
-            productURL: colMap.productURL !== -1 ? (cols[colMap.productURL] || '').trim() : '',
-          });
+        products.push({
+          asin: colMap.asin !== -1 ? (cols[colMap.asin] || '').trim() : `ROW-${products.length + 1}`,
+          title,
+          price,
+          stars: Number.isFinite(parsedStars) ? parsedStars : 0,
+          category: resolveCategory(rawCategory),
+        });
 
-          if (onProgress && products.length % 5000 === 0) {
-            onProgress(products.length);
-          }
+        if (onProgress && products.length - lastProgressAt >= 25000) {
+          lastProgressAt = products.length;
+          onProgress(products.length);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
 
-          if (products.length >= maxRows) {
-            await reader.cancel();
-            return { products, totalLinesRead, truncated: true };
-          }
+        if (!unlimited && products.length >= maxRows) {
+          await reader.cancel();
+          return { products, totalLinesRead, truncated: true };
         }
       }
 
@@ -243,21 +250,19 @@ export async function parseCsvStream(readableStream, { maxRows = DEFAULT_MAX_LOA
     }
 
     // Proses sisa baris terakhir jika tidak diakhiri newline
-    if (buffer.trim().length > 0 && colMap && products.length < maxRows) {
+    if (buffer.trim().length > 0 && colMap && (unlimited || products.length < maxRows)) {
       const cols = parseCsvLine(buffer.trim());
       const price = parsePrice(cols[colMap.price]);
       const title = (cols[colMap.title] || '').trim();
       if (title && Number.isFinite(price)) {
+        const parsedStars = colMap.stars !== -1 ? parseFloat(cols[colMap.stars]) : NaN;
+        const rawCategory = colMap.category !== -1 ? (cols[colMap.category] || '').trim() : '';
         products.push({
           asin: colMap.asin !== -1 ? (cols[colMap.asin] || '').trim() : `ROW-${products.length + 1}`,
           title,
           price,
-          listPrice: price,
-          stars: colMap.stars !== -1 ? parseFloat(cols[colMap.stars]) || 0 : 0,
-          reviews: colMap.reviews !== -1 ? parseInt(cols[colMap.reviews], 10) || 0 : 0,
-          category: colMap.category !== -1 ? (cols[colMap.category] || 'Amazon Product').trim() : 'Amazon Product',
-          isBestSeller: false,
-          productURL: colMap.productURL !== -1 ? (cols[colMap.productURL] || '').trim() : '',
+          stars: Number.isFinite(parsedStars) ? parsedStars : 0,
+          category: resolveCategory(rawCategory),
         });
       }
     }
