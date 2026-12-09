@@ -30,6 +30,13 @@ import {
   tryLoadPublicDataset,
 } from './lib/dataset.js';
 
+const NAV_ITEMS = [
+  { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Ringkasan', tooltip: 'Dashboard Analisis', Icon: IconHome },
+  { id: 'products', label: 'Produk BST', mobileLabel: 'Produk', tooltip: 'Hasil Produk BST', Icon: IconProducts },
+  { id: 'analysis', label: 'Analisis O(n)', mobileLabel: 'Analisis', tooltip: 'Tabel & Kompleksitas O(n)', Icon: IconTable },
+  { id: 'dataset', label: 'Dataset', mobileLabel: 'Dataset', tooltip: 'Dataset Kaggle & Panduan', Icon: IconSliders },
+];
+
 const TRAVERSAL_OPTIONS = [
   { id: 'preorder', label: 'Preorder Traversal', desc: 'Root → Left → Right' },
   { id: 'inorder', label: 'Inorder Traversal', desc: 'Left → Root → Right' },
@@ -366,7 +373,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {/* Sidebar Navigasi Kiri */}
+      {/* Sidebar Navigasi Kiri (Desktop/Tablet) & Top Bar Ringkas (Mobile) */}
       <aside className="sidebar" aria-label="Navigasi utama">
         <div className="sidebar-top">
           <button
@@ -379,50 +386,22 @@ export default function App() {
             <IconGauge size={20} />
           </button>
 
-          <nav className="sidebar-nav">
-            <button
-              type="button"
-              className={`nav-icon-btn ${activeTab === 'dashboard' ? 'is-active' : ''}`}
-              onClick={() => setActiveTab('dashboard')}
-              data-tooltip="Dashboard Analisis"
-              aria-label="Dashboard Analisis"
-              aria-current={activeTab === 'dashboard' ? 'page' : undefined}
-            >
-              <IconHome size={18} />
-            </button>
+          <span className="mobile-brand-name">AlgoBench</span>
 
-            <button
-              type="button"
-              className={`nav-icon-btn ${activeTab === 'products' ? 'is-active' : ''}`}
-              onClick={() => setActiveTab('products')}
-              data-tooltip="Hasil Produk BST"
-              aria-label="Hasil Produk BST"
-              aria-current={activeTab === 'products' ? 'page' : undefined}
-            >
-              <IconProducts size={18} />
-            </button>
-
-            <button
-              type="button"
-              className={`nav-icon-btn ${activeTab === 'analysis' ? 'is-active' : ''}`}
-              onClick={() => setActiveTab('analysis')}
-              data-tooltip="Tabel & Kompleksitas O(n)"
-              aria-label="Tabel dan Kompleksitas"
-              aria-current={activeTab === 'analysis' ? 'page' : undefined}
-            >
-              <IconTable size={18} />
-            </button>
-
-            <button
-              type="button"
-              className={`nav-icon-btn ${activeTab === 'dataset' ? 'is-active' : ''}`}
-              onClick={() => setActiveTab('dataset')}
-              data-tooltip="Dataset Kaggle & Panduan"
-              aria-label="Dataset Kaggle dan Panduan"
-              aria-current={activeTab === 'dataset' ? 'page' : undefined}
-            >
-              <IconSliders size={18} />
-            </button>
+          <nav className="sidebar-nav" aria-label="Menu utama">
+            {NAV_ITEMS.map(({ id, tooltip, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`nav-icon-btn ${activeTab === id ? 'is-active' : ''}`}
+                onClick={() => setActiveTab(id)}
+                data-tooltip={tooltip}
+                aria-label={tooltip}
+                aria-current={activeTab === id ? 'page' : undefined}
+              >
+                <Icon size={18} />
+              </button>
+            ))}
           </nav>
         </div>
 
@@ -438,6 +417,26 @@ export default function App() {
           </button>
         </div>
       </aside>
+
+      {/* Navigasi Bawah Khusus Mobile */}
+      <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">
+        {NAV_ITEMS.map(({ id, mobileLabel, tooltip, Icon }) => {
+          const isActive = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`mobile-nav-btn ${isActive ? 'is-active' : ''}`}
+              onClick={() => setActiveTab(id)}
+              aria-label={tooltip}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              <Icon size={19} />
+              <span>{mobileLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Kanvas Konten Utama */}
       <main className="main-canvas">
@@ -752,7 +751,7 @@ export default function App() {
 
         {/* VIEW 3: TABEL & ANALISIS KOMPLEKSITAS O(n) */}
         {activeTab === 'analysis' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div className="stack-view">
             <div className="two-col-info">
               <TabelWaktu
                 rows={suiteRows}
@@ -840,50 +839,45 @@ export default function App() {
                   ringan dan responsif.
                 </p>
 
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <label htmlFor="max-rows-select" style={{ fontSize: 12, fontWeight: 600 }}>
-                    Batas baris dimuat:
-                  </label>
-                  <select
-                    id="max-rows-select"
-                    value={maxLoadRows}
-                    onChange={(e) => setMaxLoadRows(Number(e.target.value))}
-                    className="pill-number-input"
-                    style={{ width: 175 }}
-                  >
-                    <option value={0}>Semua Baris (1,4 Juta+)</option>
-                    <option value={500000}>500.000 baris</option>
-                    <option value={100000}>100.000 baris</option>
-                    <option value={50000}>50.000 baris</option>
-                    <option value={10000}>10.000 baris</option>
-                  </select>
+                <div className="dataset-upload-controls">
+                  <div className="dataset-select-group">
+                    <label htmlFor="max-rows-select" style={{ fontSize: 12, fontWeight: 600 }}>
+                      Batas baris dimuat:
+                    </label>
+                    <select
+                      id="max-rows-select"
+                      value={maxLoadRows}
+                      onChange={(e) => setMaxLoadRows(Number(e.target.value))}
+                      className="pill-number-input dataset-select-input"
+                    >
+                      <option value={0}>Semua Baris (1,4 Juta+)</option>
+                      <option value={500000}>500.000 baris</option>
+                      <option value={100000}>100.000 baris</option>
+                      <option value={50000}>50.000 baris</option>
+                      <option value={10000}>10.000 baris</option>
+                    </select>
+                  </div>
 
-                  <button
-                    type="button"
-                    className="btn-primary-run"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <IconUpload size={14} />
-                    <span>Pilih File CSV</span>
-                  </button>
+                  <div className="dataset-btn-group">
+                    <button
+                      type="button"
+                      className="btn-primary-run"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <IconUpload size={14} />
+                      <span>Pilih File CSV</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    className="btn-chip"
-                    onClick={handleReloadPublicDataset}
-                    title="Muat ulang file dari public/data/amazon_products.csv"
-                  >
-                    <IconRefresh size={14} />
-                    <span>Muat dari public/data/</span>
-                  </button>
+                    <button
+                      type="button"
+                      className="btn-chip"
+                      onClick={handleReloadPublicDataset}
+                      title="Muat ulang file dari public/data/amazon_products.csv"
+                    >
+                      <IconRefresh size={14} />
+                      <span>Muat dari public/data/</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -911,7 +905,7 @@ export default function App() {
                   <strong>1. Unduh Dataset dari Kaggle</strong>
                   <p style={{ margin: '4px 0 0', color: 'var(--ink-secondary)' }}>
                     Buka{' '}
-                    <span className="mono-num">
+                    <span className="mono-num break-anywhere">
                       kaggle.com/datasets/asaniczka/amazon-products-dataset-2023-1-4m-products
                     </span>{' '}
                     lalu ekstrak file <span className="mono-num">amazon_products.csv</span>.

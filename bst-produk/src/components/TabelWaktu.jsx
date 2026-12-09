@@ -43,6 +43,14 @@ export default function TabelWaktu({ rows, selectedN, onSelectN, searchFilter })
                     key={row.n}
                     className={isSelected ? 'is-highlighted' : ''}
                     onClick={() => onSelectN && onSelectN(row.n)}
+                    onKeyDown={(e) => {
+                      if ((e.key === 'Enter' || e.key === ' ') && onSelectN) {
+                        e.preventDefault();
+                        onSelectN(row.n);
+                      }
+                    }}
+                    tabIndex={0}
+                    aria-selected={isSelected}
                     title={`Pilih hasil pengujian n = ${row.n}`}
                   >
                     <td className="td-input">n = {row.n.toLocaleString('id-ID')}</td>

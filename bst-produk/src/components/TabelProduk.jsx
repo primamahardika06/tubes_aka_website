@@ -57,7 +57,7 @@ export default function TabelProduk({
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="products-toolbar-actions">
           <span className="pill-badge mono-num">
             {matches.length.toLocaleString('id-ID')} produk cocok
           </span>
@@ -103,20 +103,22 @@ export default function TabelProduk({
                   const orderNum = (safePage - 1) * PAGE_SIZE + idx + 1;
                   return (
                     <tr key={`${item.asin}-${orderNum}`}>
-                      <td className="mono-num" style={{ color: 'var(--ink-muted)' }}>
+                      <td className="mono-num product-col-order" data-label="Urutan">
                         #{orderNum}
                       </td>
-                      <td className="mono-num" style={{ fontSize: 11.5, color: 'var(--primary)' }}>
+                      <td className="mono-num product-col-asin" data-label="ASIN">
                         {item.asin}
                       </td>
-                      <td className="product-title-cell">{item.title}</td>
-                      <td>
+                      <td className="product-title-cell" data-label="Nama Produk">
+                        {item.title}
+                      </td>
+                      <td className="product-col-category" data-label="Kategori">
                         <span className="category-tag">{item.category}</span>
                       </td>
-                      <td className="mono-num" style={{ fontSize: 12 }}>
+                      <td className="mono-num product-col-rating" data-label="Rating">
                         {item.stars > 0 ? `${item.stars.toFixed(1)} / 5` : '—'}
                       </td>
-                      <td className="mono-num" style={{ fontWeight: 700, color: 'var(--ink)' }}>
+                      <td className="mono-num product-col-price" data-label="Harga">
                         ${item.price.toFixed(2)}
                       </td>
                     </tr>

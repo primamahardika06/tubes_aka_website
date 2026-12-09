@@ -80,8 +80,7 @@ export default function FormPencarian({
                 max={sliderMax}
                 value={inputCount}
                 onChange={(e) => onInputCountChange(e.target.value)}
-                className="pill-number-input"
-                style={{ maxWidth: 112 }}
+                className="pill-number-input input-n-field"
               />
             </div>
             <input

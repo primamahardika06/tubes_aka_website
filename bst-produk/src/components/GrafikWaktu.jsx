@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 function buildSmoothPath(points) {
   if (points.length === 0) return '';
@@ -31,13 +31,36 @@ function buildAreaPath(points, baselineY) {
 
 export default function GrafikWaktu({ rows, activeRow, method }) {
   const uid = useId();
+  const containerRef = useRef(null);
   const [hoveredIdx, setHoveredIdx] = useState(null);
+  const [containerWidth, setContainerWidth] = useState(620);
 
-  const chartWidth = 620;
-  const chartHeight = 220;
-  const pad = { top: 18, right: 24, bottom: 32, left: 46 };
-  const plotW = chartWidth - pad.left - pad.right;
-  const plotH = chartHeight - pad.top - pad.bottom;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const w = el.clientWidth;
+      if (w > 0) setContainerWidth(w);
+    };
+    updateWidth();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
+
+  const isCompact = containerWidth < 460;
+  const chartWidth = Math.max(260, Math.round(containerWidth));
+  const chartHeight = isCompact ? 196 : 224;
+  const padTop = isCompact ? 16 : 18;
+  const padRight = isCompact ? 16 : 24;
+  const padBottom = isCompact ? 30 : 32;
+  const padLeft = isCompact ? 38 : 46;
+  const plotW = Math.max(120, chartWidth - padLeft - padRight);
+  const plotH = Math.max(80, chartHeight - padTop - padBottom);
 
   const { maxY, iterPoints, recPoints, yTicks } = useMemo(() => {
     if (!rows || rows.length === 0) {
@@ -55,8 +78,8 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
     const ticks = Array.from({ length: stepCount + 1 }, (_, i) => (paddedMax / stepCount) * i);
 
     const getX = (idx) =>
-      rows.length === 1 ? pad.left + plotW / 2 : pad.left + (idx / (rows.length - 1)) * plotW;
-    const getY = (val) => pad.top + plotH - (val / paddedMax) * plotH;
+      rows.length === 1 ? padLeft + plotW / 2 : padLeft + (idx / (rows.length - 1)) * plotW;
+    const getY = (val) => padTop + plotH - (val / paddedMax) * plotH;
 
     const iPts = [];
     const rPts = [];
@@ -72,7 +95,7 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
     });
 
     return { maxY: paddedMax, iterPoints: iPts, recPoints: rPts, yTicks: ticks };
-  }, [rows, plotW, plotH, pad.left, pad.top]);
+  }, [rows, plotW, plotH, padLeft, padTop]);
 
   const iterMs = activeRow?.iterativeMs;
   const recMs = activeRow?.recursiveMs;
@@ -86,8 +109,8 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
   const hoveredX =
     hoveredIdx != null && rows.length > 0
       ? rows.length === 1
-        ? pad.left + plotW / 2
-        : pad.left + (hoveredIdx / (rows.length - 1)) * plotW
+        ? padLeft + plotW / 2
+        : padLeft + (hoveredIdx / (rows.length - 1)) * plotW
       : null;
 
   return (
@@ -118,7 +141,11 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
         </div>
       </div>
 
-      <div className="chart-container" onMouseLeave={() => setHoveredIdx(null)}>
+      <div
+        ref={containerRef}
+        className="chart-container"
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
         <svg
           viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}
@@ -138,20 +165,20 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
 
           {/* Grid horizontal & label Y */}
           {yTicks.map((tick, idx) => {
-            const y = pad.top + plotH - (tick / maxY) * plotH;
+            const y = padTop + plotH - (tick / maxY) * plotH;
             return (
               <g key={idx}>
                 <line
-                  x1={pad.left}
+                  x1={padLeft}
                   y1={y}
-                  x2={chartWidth - pad.right}
+                  x2={chartWidth - padRight}
                   y2={y}
                   stroke="#E1E6F2"
                   strokeWidth="1"
                   strokeDasharray={idx === 0 ? undefined : '3 4'}
                 />
                 <text
-                  x={pad.left - 8}
+                  x={padLeft - 8}
                   y={y + 4}
                   textAnchor="end"
                   fill="#666B80"
@@ -168,9 +195,9 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
           {hoveredX != null && (
             <line
               x1={hoveredX}
-              y1={pad.top}
+              y1={padTop}
               x2={hoveredX}
-              y2={pad.top + plotH}
+              y2={padTop + plotH}
               stroke="#757682"
               strokeWidth="1"
               strokeDasharray="3 3"
@@ -181,7 +208,7 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
           {/* Area & Kurva Rekursif */}
           {showRec && (
             <>
-              <path d={buildAreaPath(recPoints, pad.top + plotH)} fill={`url(#grad-rec-${uid})`} />
+              <path d={buildAreaPath(recPoints, padTop + plotH)} fill={`url(#grad-rec-${uid})`} />
               <path
                 d={buildSmoothPath(recPoints)}
                 fill="none"
@@ -195,7 +222,7 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
           {/* Area & Kurva Iteratif */}
           {showIter && (
             <>
-              <path d={buildAreaPath(iterPoints, pad.top + plotH)} fill={`url(#grad-iter-${uid})`} />
+              <path d={buildAreaPath(iterPoints, padTop + plotH)} fill={`url(#grad-iter-${uid})`} />
               <path
                 d={buildSmoothPath(iterPoints)}
                 fill="none"
@@ -210,24 +237,49 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
           {rows.map((row, idx) => {
             const x =
               rows.length === 1
-                ? pad.left + plotW / 2
-                : pad.left + (idx / (rows.length - 1)) * plotW;
+                ? padLeft + plotW / 2
+                : padLeft + (idx / (rows.length - 1)) * plotW;
             const iPt = iterPoints.find((p) => p.idx === idx);
             const rPt = recPoints.find((p) => p.idx === idx);
             const isHovered = hoveredIdx === idx;
             const isActive = activeRow?.n === row.n;
+            const showLabel =
+              !isCompact ||
+              rows.length <= 5 ||
+              idx === 0 ||
+              idx === rows.length - 1 ||
+              idx % 2 === 0 ||
+              isHovered ||
+              isActive;
+            const formattedN =
+              row.n >= 1000000
+                ? `${(row.n / 1000000).toFixed(1)}M`
+                : row.n >= 1000
+                  ? `${row.n >= 10000 ? Math.round(row.n / 1000) : (row.n / 1000).toFixed(1)}K`
+                  : String(row.n);
 
             return (
               <g
                 key={row.n}
                 onMouseEnter={() => setHoveredIdx(idx)}
-                style={{ cursor: 'pointer' }}
+                onClick={() => setHoveredIdx((prev) => (prev === idx ? null : idx))}
+                onFocus={() => setHoveredIdx(idx)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setHoveredIdx((prev) => (prev === idx ? null : idx));
+                  }
+                }}
+                tabIndex={0}
+                role="button"
+                aria-label={`n = ${row.n.toLocaleString('id-ID')}`}
+                style={{ cursor: 'pointer', outline: 'none' }}
               >
-                {/* Hit area tak terlihat untuk interaksi hover nyaman */}
+                {/* Hit area tak terlihat untuk interaksi hover & sentuh nyaman */}
                 <rect
-                  x={x - 24}
-                  y={pad.top}
-                  width={48}
+                  x={x - (isCompact ? 20 : 24)}
+                  y={padTop}
+                  width={isCompact ? 40 : 48}
                   height={plotH + 26}
                   fill="transparent"
                 />
@@ -254,21 +306,21 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
                   />
                 )}
 
-                <text
-                  x={x}
-                  y={chartHeight - 8}
-                  textAnchor="middle"
-                  fill={isActive || isHovered ? '#2A3C88' : '#666B80'}
-                  fontWeight={isActive || isHovered ? '700' : '500'}
-                  fontSize="10.5"
-                  fontFamily="var(--font-mono)"
-                >
-                  {row.n >= 1000000
-                    ? `${(row.n / 1000000).toFixed(2)}M`
-                    : row.n >= 100000
-                      ? `${Math.round(row.n / 1000)}K`
-                      : `n=${row.n}`}
-                </text>
+                {showLabel && (
+                  <text
+                    x={x}
+                    y={chartHeight - 8}
+                    textAnchor={
+                      idx === 0 ? 'start' : idx === rows.length - 1 ? 'end' : 'middle'
+                    }
+                    fill={isActive || isHovered ? '#2A3C88' : '#666B80'}
+                    fontWeight={isActive || isHovered ? '700' : '500'}
+                    fontSize={isCompact ? '10' : '10.5'}
+                    fontFamily="var(--font-mono)"
+                  >
+                    {isCompact ? formattedN : row.n >= 1000000 ? `${(row.n / 1000000).toFixed(2)}M` : row.n >= 100000 ? `${Math.round(row.n / 1000)}K` : `n=${row.n}`}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -278,8 +330,9 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
           <div
             className="chart-tooltip mono-num"
             style={{
-              left: `${Math.min(76, Math.max(6, (hoveredX / chartWidth) * 100))}%`,
-              top: 8,
+              left: `${Math.min(88, Math.max(12, (hoveredX / chartWidth) * 100))}%`,
+              transform: 'translateX(-50%)',
+              top: 6,
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: 3 }}>n = {hoveredRow.n.toLocaleString('id-ID')}</div>
