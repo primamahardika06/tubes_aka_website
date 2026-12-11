@@ -699,6 +699,24 @@ a:focus-visible {
   max-width: 112px;
 }
 
+.form-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.repeats-inline-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.repeats-field {
+  width: 64px;
+}
+
 .pill-number-input:focus {
   outline: none;
   border-color: var(--primary);
@@ -1068,6 +1086,14 @@ a:focus-visible {
 .td-ratio {
   color: var(--ink);
   font-weight: 600;
+}
+
+.td-subrange {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
 }
 
 /* Tabel Produk BST (Full-width section & tab Produk) */

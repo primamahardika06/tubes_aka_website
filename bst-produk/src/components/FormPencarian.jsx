@@ -17,6 +17,10 @@ export default function FormPencarian({
   onMinPriceChange,
   maxPrice,
   onMaxPriceChange,
+  repeats,
+  onRepeatsChange,
+  minRepeats = 3,
+  maxRepeats = 30,
   maxDatasetSize,
   isRunning,
   onRun,
@@ -163,14 +167,32 @@ export default function FormPencarian({
           )}
         </div>
 
-        <button
-          type="submit"
-          className="btn-primary-run"
-          disabled={isRunning || Boolean(validationError)}
-        >
-          <IconPlay size={12} />
-          <span>{isRunning ? 'Mengukur Waktu...' : 'Jalankan Pengujian'}</span>
-        </button>
+        <div className="form-actions-row">
+          <button
+            type="submit"
+            className="btn-primary-run"
+            disabled={isRunning || Boolean(validationError)}
+          >
+            <IconPlay size={12} />
+            <span>{isRunning ? 'Mengukur Waktu...' : 'Jalankan Pengujian'}</span>
+          </button>
+
+          <div className="repeats-inline-group">
+            <label htmlFor="input-repeats" className="input-label-inline">
+              Pengulangan
+            </label>
+            <input
+              id="input-repeats"
+              type="number"
+              min={minRepeats}
+              max={maxRepeats}
+              value={repeats}
+              onChange={(e) => onRepeatsChange(e.target.value)}
+              className={`pill-number-input repeats-field ${validationError ? 'is-error' : ''}`}
+              title={`Jumlah pengulangan pengukuran median (${minRepeats}–${maxRepeats})`}
+            />
+          </div>
+        </div>
 
         {validationError && (
           <p className="form-error-msg" role="alert">

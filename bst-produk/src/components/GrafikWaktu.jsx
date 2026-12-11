@@ -29,7 +29,7 @@ function buildAreaPath(points, baselineY) {
   return `${line} L ${last.x.toFixed(2)} ${baselineY.toFixed(2)} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
 }
 
-export default function GrafikWaktu({ rows, activeRow, method }) {
+export default function GrafikWaktu({ rows, activeRow, method, repeats }) {
   const uid = useId();
   const containerRef = useRef(null);
   const [hoveredIdx, setHoveredIdx] = useState(null);
@@ -121,7 +121,7 @@ export default function GrafikWaktu({ rows, activeRow, method }) {
             Grafik Running Time (ms)
           </h2>
           <p className="card-subtitle">
-            Pertumbuhan waktu eksekusi terhadap ukuran input n
+            Pertumbuhan median waktu eksekusi ({activeRow?.repeatsUsed ?? repeats ?? 10} pengulangan) terhadap ukuran input n
           </p>
         </div>
 

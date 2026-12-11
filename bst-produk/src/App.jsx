@@ -6,6 +6,7 @@ import {
   IconArrowUp,
   IconCheck,
   IconChevronDown,
+  IconDownload,
   IconGauge,
   IconHome,
   IconProducts,
@@ -20,8 +21,11 @@ import TabelProduk from './components/TabelProduk.jsx';
 import TabelWaktu from './components/TabelWaktu.jsx';
 import {
   buildInputSizesForDataset,
+  collectMatchesForN,
+  DEFAULT_REPEATS,
+  MAX_REPEATS,
+  MIN_REPEATS,
   runBenchmarkSuiteAsync,
-  runSingleBenchmark,
 } from './lib/benchmark.js';
 import {
   DEFAULT_MAX_LOAD_ROWS,
@@ -68,6 +72,7 @@ export default function App() {
   const [inputCount, setInputCount] = useState(DEFAULT_SAMPLE_ROWS);
   const [minPrice, setMinPrice] = useState(15);
   const [maxPrice, setMaxPrice] = useState(120);
+  const [repeats, setRepeats] = useState(DEFAULT_REPEATS);
   const [searchNQuery, setSearchNQuery] = useState('');
 
   // Dropdown & Refs
@@ -76,18 +81,20 @@ export default function App() {
   const fileInputRef = useRef(null);
   const benchmarkRunIdRef = useRef(0);
 
-  // Hasil Benchmark
+  // Hasil Benchmark (satu sumber kebenaran + simpan hasil terakhir per jenis traversal)
   const [isRunning, setIsRunning] = useState(false);
-  const [benchmarkProgressN, setBenchmarkProgressN] = useState(null);
+  const [benchmarkProgress, setBenchmarkProgress] = useState(null);
   const [suiteRows, setSuiteRows] = useState([]);
   const [selectedN, setSelectedN] = useState(DEFAULT_SAMPLE_ROWS);
   const [activeDetail, setActiveDetail] = useState(null);
+  const [resultsByTraversal, setResultsByTraversal] = useState({});
 
-  // Validasi input rentang harga dan n
+  // Validasi input rentang harga, n, dan jumlah pengulangan
   const validationError = useMemo(() => {
     const minVal = Number(minPrice);
     const maxVal = Number(maxPrice);
     const nVal = Number(inputCount);
+    const repVal = Number(repeats);
     if (!Number.isFinite(nVal) || nVal < 1) {
       return 'Jumlah produk (n) harus minimal 1.';
     }
@@ -100,15 +107,18 @@ export default function App() {
     if (minVal > maxVal) {
       return 'Harga Min ($) tidak boleh lebih besar dari Max ($).';
     }
+    if (!Number.isInteger(repVal) || repVal < MIN_REPEATS || repVal > MAX_REPEATS) {
+      return `Jumlah pengulangan harus bilangan bulat antara ${MIN_REPEATS} dan ${MAX_REPEATS}.`;
+    }
     return null;
-  }, [minPrice, maxPrice, inputCount, products.length]);
+  }, [minPrice, maxPrice, inputCount, repeats, products.length]);
 
   const executeSuite = useCallback(
-    async (sourceProducts, targetN, minP, maxP, order, execMethod) => {
+    async (sourceProducts, targetN, minP, maxP, order, execMethod, targetRepeats = DEFAULT_REPEATS) => {
       if (!sourceProducts || sourceProducts.length === 0) return;
       const runId = ++benchmarkRunIdRef.current;
       setIsRunning(true);
-      setBenchmarkProgressN(null);
+      setBenchmarkProgress(null);
 
       const clampedN = Math.min(Math.max(1, Number(targetN) || 1000), sourceProducts.length);
       const sizes = buildInputSizesForDataset(sourceProducts.length);
@@ -120,9 +130,10 @@ export default function App() {
         maxPrice: Number(maxP),
         traversalOrder: order,
         method: execMethod,
-        onProgress: (nSize) => {
+        repeats: targetRepeats,
+        onProgress: (progress) => {
           if (benchmarkRunIdRef.current === runId) {
-            setBenchmarkProgressN(nSize);
+            setBenchmarkProgress(progress);
           }
         },
         shouldAbort: () => benchmarkRunIdRef.current !== runId,
@@ -130,10 +141,24 @@ export default function App() {
 
       if (!result || benchmarkRunIdRef.current !== runId) return;
 
+      const resolvedN = result.activeDetail ? result.activeDetail.n : clampedN;
       setSuiteRows(result.rows);
-      setSelectedN(result.activeDetail ? result.activeDetail.n : clampedN);
+      setSelectedN(resolvedN);
       setActiveDetail(result.activeDetail);
-      setBenchmarkProgressN(null);
+      setResultsByTraversal((prev) => ({
+        ...prev,
+        [order]: {
+          traversal: order,
+          rows: result.rows,
+          activeDetail: result.activeDetail,
+          selectedN: resolvedN,
+          minPrice: Number(minP),
+          maxPrice: Number(maxP),
+          method: execMethod,
+          repeatsUsed: result.activeDetail?.repeatsUsed ?? Number(targetRepeats),
+        },
+      }));
+      setBenchmarkProgress(null);
       setIsRunning(false);
     },
     []
@@ -164,7 +189,7 @@ export default function App() {
           progressCount: loaded.products.length,
           error: null,
         });
-        executeSuite(loaded.products, nextN, 15, 120, 'preorder', 'keduanya');
+        executeSuite(loaded.products, nextN, 15, 120, 'preorder', 'keduanya', DEFAULT_REPEATS);
       } else {
         const fallback = generateSampleDataset(DEFAULT_SAMPLE_ROWS);
         setProducts(fallback);
@@ -177,7 +202,7 @@ export default function App() {
           progressCount: fallback.length,
           error: null,
         });
-        executeSuite(fallback, DEFAULT_SAMPLE_ROWS, 15, 120, 'preorder', 'keduanya');
+        executeSuite(fallback, DEFAULT_SAMPLE_ROWS, 15, 120, 'preorder', 'keduanya', DEFAULT_REPEATS);
       }
     })();
 
@@ -206,28 +231,43 @@ export default function App() {
 
   function handleRunTest() {
     if (validationError) return;
-    executeSuite(products, inputCount, minPrice, maxPrice, traversalOrder, method);
+    executeSuite(products, inputCount, minPrice, maxPrice, traversalOrder, method, repeats);
   }
 
   function handleSelectTableRow(n) {
     setSelectedN(n);
     setInputCount(n);
-    const detail = runSingleBenchmark({
-      products,
-      n,
-      minPrice: Number(minPrice),
-      maxPrice: Number(maxPrice),
-      traversalOrder,
-      method,
-    });
-    setActiveDetail(detail);
+    // Gunakan hasil pengukuran yang sudah ada di suiteRows (satu sumber kebenaran);
+    // hanya kumpulkan daftar produk untuk TabelProduk tanpa mengukur ulang waktu.
+    if (activeDetail?.n !== n) {
+      const productSlice = collectMatchesForN({
+        products,
+        n,
+        minPrice: Number(minPrice),
+        maxPrice: Number(maxPrice),
+        traversalOrder,
+      });
+      const existingRow = suiteRows.find((r) => r.n === n);
+      setActiveDetail((prev) => ({
+        ...(prev || {}),
+        ...productSlice,
+        iterativeMs: existingRow?.iterativeMs ?? prev?.iterativeMs ?? null,
+        recursiveMs: existingRow?.recursiveMs ?? prev?.recursiveMs ?? null,
+        iterativeStats: existingRow?.iterativeStats ?? prev?.iterativeStats ?? null,
+        recursiveStats: existingRow?.recursiveStats ?? prev?.recursiveStats ?? null,
+        ratio: existingRow?.ratio ?? prev?.ratio ?? null,
+        repeatsUsed: existingRow?.repeatsUsed ?? prev?.repeatsUsed ?? Number(repeats),
+        buildMs: existingRow?.buildMs ?? prev?.buildMs ?? 0,
+        error: existingRow?.error ?? null,
+      }));
+    }
   }
 
   function handleTraversalSelect(orderId) {
     setTraversalOrder(orderId);
     setDropdownOpen(false);
     if (!validationError) {
-      executeSuite(products, inputCount, minPrice, maxPrice, orderId, method);
+      executeSuite(products, inputCount, minPrice, maxPrice, orderId, method, repeats);
     }
   }
 
@@ -236,7 +276,7 @@ export default function App() {
     const parsed = parseInt(searchNQuery.replace(/[^0-9]/g, ''), 10);
     if (Number.isFinite(parsed) && parsed >= 1 && parsed <= products.length) {
       setInputCount(parsed);
-      executeSuite(products, parsed, minPrice, maxPrice, traversalOrder, method);
+      executeSuite(products, parsed, minPrice, maxPrice, traversalOrder, method, repeats);
     }
   }
 
@@ -247,9 +287,72 @@ export default function App() {
     setInputCount(defaultN);
     setMinPrice(15);
     setMaxPrice(120);
+    setRepeats(DEFAULT_REPEATS);
     setSearchNQuery('');
+    setResultsByTraversal({});
     setActiveTab('dashboard');
-    executeSuite(products, defaultN, 15, 120, 'preorder', 'keduanya');
+    executeSuite(products, defaultN, 15, 120, 'preorder', 'keduanya', DEFAULT_REPEATS);
+  }
+
+  function handleExportCsv() {
+    const headers = [
+      'traversal',
+      'n',
+      'median_iteratif_ms',
+      'min_iteratif',
+      'max_iteratif',
+      'median_rekursif_ms',
+      'min_rekursif',
+      'max_rekursif',
+      'rasio',
+      'tinggi_tree',
+    ];
+
+    const orderKeys = ['preorder', 'inorder', 'postorder'];
+    const entries = orderKeys
+      .map((key) => resultsByTraversal[key])
+      .filter((entry) => entry && entry.rows && entry.rows.length > 0);
+
+    const exportList =
+      entries.length > 0
+        ? entries
+        : suiteRows.length > 0
+          ? [{ traversal: traversalOrder, rows: suiteRows }]
+          : [];
+
+    if (exportList.length === 0) return;
+
+    const fmt = (val, digits = 4) => (val != null && Number.isFinite(val) ? val.toFixed(digits) : '');
+    const csvLines = [headers.join(',')];
+
+    for (const group of exportList) {
+      for (const row of group.rows) {
+        csvLines.push(
+          [
+            group.traversal,
+            row.n,
+            fmt(row.iterativeMs, 4),
+            fmt(row.iterativeStats?.min, 4),
+            fmt(row.iterativeStats?.max, 4),
+            fmt(row.recursiveMs, 4),
+            fmt(row.recursiveStats?.min, 4),
+            fmt(row.recursiveStats?.max, 4),
+            fmt(row.ratio, 2),
+            row.maxDepth ?? '',
+          ].join(',')
+        );
+      }
+    }
+
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `hasil-benchmark-bst-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   async function handleReloadPublicDataset() {
@@ -277,7 +380,8 @@ export default function App() {
         progressCount: loaded.products.length,
         error: null,
       });
-      executeSuite(loaded.products, nextN, minPrice, maxPrice, traversalOrder, method);
+      setResultsByTraversal({});
+      executeSuite(loaded.products, nextN, minPrice, maxPrice, traversalOrder, method, repeats);
     } else {
       setDatasetInfo((prev) => ({
         ...prev,
@@ -318,7 +422,8 @@ export default function App() {
         progressCount: parsed.products.length,
         error: null,
       });
-      executeSuite(parsed.products, nextN, minPrice, maxPrice, traversalOrder, method);
+      setResultsByTraversal({});
+      executeSuite(parsed.products, nextN, minPrice, maxPrice, traversalOrder, method, repeats);
     } catch (err) {
       setDatasetInfo((prev) => ({
         ...prev,
@@ -343,8 +448,10 @@ export default function App() {
   const iterMs = displayedRow?.iterativeMs ?? null;
   const recMs = displayedRow?.recursiveMs ?? null;
   const displayedN = displayedRow?.n ?? Number(inputCount);
+  const displayedRepeats = displayedRow?.repeatsUsed ?? Number(repeats);
   const ratioVal =
-    iterMs != null && recMs != null && iterMs > 0 ? recMs / iterMs : displayedRow?.ratio ?? null;
+    displayedRow?.ratio ??
+    (iterMs != null && recMs != null && iterMs > 0 ? recMs / iterMs : null);
 
   // Hitung persentase efisiensi donut chart
   const efficiencyInfo = useMemo(() => {
@@ -527,9 +634,11 @@ export default function App() {
                 Memuat {datasetInfo.progressCount.toLocaleString('id-ID')} baris...
               </span>
             )}
-            {isRunning && benchmarkProgressN != null && (
+            {isRunning && benchmarkProgress != null && (
               <span className="pill-badge mono-num">
-                Menguji BST n = {benchmarkProgressN.toLocaleString('id-ID')}...
+                {benchmarkProgress.round > 0
+                  ? `Menguji BST n = ${benchmarkProgress.n.toLocaleString('id-ID')} (putaran ${benchmarkProgress.round}/${benchmarkProgress.totalRounds})...`
+                  : `Menyiapkan BST n = ${benchmarkProgress.n.toLocaleString('id-ID')}...`}
               </span>
             )}
             {datasetInfo.error && (
@@ -556,6 +665,16 @@ export default function App() {
             <button
               type="button"
               className="btn-chip"
+              onClick={handleExportCsv}
+              disabled={suiteRows.length === 0 || isRunning}
+              title="Ekspor hasil pengukuran semua traversal ke CSV"
+            >
+              <IconDownload size={14} />
+              <span>Unduh CSV Hasil</span>
+            </button>
+            <button
+              type="button"
+              className="btn-chip"
               onClick={() => setActiveTab('dataset')}
             >
               <span>Cara Pasang Dataset</span>
@@ -570,9 +689,15 @@ export default function App() {
               {/* Kartu 1: Waktu Terakhir */}
               <section className="card" aria-labelledby="last-time-heading">
                 <div className="card-header">
-                  <h2 id="last-time-heading" className="card-title">
-                    Waktu Terakhir
-                  </h2>
+                  <div>
+                    <h2 id="last-time-heading" className="card-title">
+                      Waktu Terakhir
+                    </h2>
+                    <p className="card-subtitle">
+                      Median dari {displayedRepeats} pengulangan
+                      {displayedRow?.repeatsReduced ? ' (otomatis 5x)' : ''}
+                    </p>
+                  </div>
                   <span className="pill-badge mono-num">
                     n = {Number(displayedN).toLocaleString('id-ID')}
                   </span>
@@ -635,6 +760,10 @@ export default function App() {
                 onMinPriceChange={setMinPrice}
                 maxPrice={maxPrice}
                 onMaxPriceChange={setMaxPrice}
+                repeats={repeats}
+                onRepeatsChange={setRepeats}
+                minRepeats={MIN_REPEATS}
+                maxRepeats={MAX_REPEATS}
                 maxDatasetSize={products.length}
                 isRunning={isRunning}
                 onRun={handleRunTest}
@@ -704,7 +833,7 @@ export default function App() {
                 </div>
 
                 <div className="ratio-footer-bar">
-                  <span>Rasio Waktu Terakhir</span>
+                  <span>Rasio Median ({displayedRepeats}x uji)</span>
                   <span className="ratio-footer-val">
                     {ratioVal != null ? `${ratioVal.toFixed(2)}x` : '—'}
                   </span>
@@ -714,12 +843,18 @@ export default function App() {
 
             {/* Baris 2: Grafik & Tabel Perbandingan */}
             <div className="dashboard-row-2">
-              <GrafikWaktu rows={suiteRows} activeRow={displayedRow} method={method} />
+              <GrafikWaktu
+                rows={suiteRows}
+                activeRow={displayedRow}
+                method={method}
+                repeats={displayedRepeats}
+              />
               <TabelWaktu
                 rows={suiteRows}
                 selectedN={displayedN}
                 onSelectN={handleSelectTableRow}
                 searchFilter={searchNQuery}
+                repeats={displayedRepeats}
               />
             </div>
 
@@ -758,6 +893,7 @@ export default function App() {
                 selectedN={displayedN}
                 onSelectN={handleSelectTableRow}
                 searchFilter={searchNQuery}
+                repeats={displayedRepeats}
               />
 
               <section className="card">
@@ -807,11 +943,36 @@ export default function App() {
                       </span>
                     </div>
                   )}
+                  <div className="ratio-footer-bar" style={{ marginTop: 4 }}>
+                    <span>Hasil tersimpan untuk ekspor CSV</span>
+                    <span className="mono-num" style={{ fontWeight: 600 }}>
+                      {['preorder', 'inorder', 'postorder']
+                        .map((k) => `${k}: ${resultsByTraversal[k] ? '✓' : '—'}`)
+                        .join(' · ')}
+                    </span>
+                  </div>
+
+                  <div>
+                    <button
+                      type="button"
+                      className="btn-chip"
+                      onClick={handleExportCsv}
+                      disabled={suiteRows.length === 0 || isRunning}
+                    >
+                      <IconDownload size={14} />
+                      <span>Unduh CSV Hasil</span>
+                    </button>
+                  </div>
                 </div>
               </section>
             </div>
 
-            <GrafikWaktu rows={suiteRows} activeRow={displayedRow} method={method} />
+            <GrafikWaktu
+              rows={suiteRows}
+              activeRow={displayedRow}
+              method={method}
+              repeats={displayedRepeats}
+            />
           </div>
         )}
 
